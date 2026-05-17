@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Тренажер Pro</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="./tele-secure.js" defer></script>
+    <style>
+        :root {
+            --bg: #0f172a; --card: #1e293b; --blue: #2563eb;
+            --green: #16a34a; --red: #dc2626; --text: #f1f5f9;
+        }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 15px; line-height: 1.5; }
+        .card { background: var(--card); border-radius: 16px; padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); border: 1px solid #334155; margin-bottom: 20px; }
+        .hidden { display: none; }
+        
+        .author-box { text-align: center; margin: 10px 0 20px; }
+        .author-link { color: var(--blue); text-decoration: none; font-weight: bold; font-size: 0.85em; border: 1px solid var(--blue); padding: 6px 16px; border-radius: 20px; background: rgba(37,99,235,0.1); }
+
+        h1 { text-align: center; font-size: 1.5em; margin: 0 0 15px; }
+        .btn { width: 100%; padding: 14px; border: none; border-radius: 12px; cursor: pointer; font-weight: bold; margin-bottom: 12px; font-size: 1em; color: white; transition: 0.2s; }
+        .btn-blue { background: var(--blue); }
+        .btn-gray { background: #334155; }
+        .btn:active { transform: scale(0.98); }
+        
+        label { font-size: 0.85em; color: #94a3b8; text-transform: uppercase; margin-left: 5px; }
+        input { width: 100%; padding: 12px; margin: 5px 0 15px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: white; box-sizing: border-box; font-size: 1em; }
+        
+        .item-box { background: #131d31; padding: 15px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #334155; }
+        .timer { font-size: 1.8em; text-align: center; color: #38bdf8; font-weight: 800; margin-bottom: 15px; font-variant-numeric: tabular-nums; }
+        
+        .options-list { list-style: none; padding: 0; }
+        .option-item { padding: 14px; border: 1px solid #334155; border-radius: 12px; margin-bottom: 10px; background: #131d31; transition: 0.2s; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="author-box">
+    <a href="https://t.me/nurislombekm" target="_blank" class="author-link">РАЗРАБОТКА: @NURISLOMBEKM</a>
+</div>
+
+<div id="start-screen" class="card">
+    <h1>📊 Экономика Pro</h1>
+    <p id="user-info" style="text-align: center; font-size: 0.9em; color: #94a3b8; margin-bottom: 20px;"></p>
+    
+    <label>Количество вопросов:</label>
+    <input type="number" id="cfg-count" value="20">
+    
+    <label>Время на тест (сек):</label>
+    <input type="number" id="cfg-time" value="1200">
+
+    <button class="btn btn-blue" onclick="startTest()">⚡ Начать экзамен</button>
+    <button class="btn btn-gray" onclick="showSection('study')">📖 База вопросов</button>
+    <button class="btn btn-gray" onclick="showSection('history')">📜 Моя история</button>
+</div>
+
+<div id="test-screen" class="card hidden">
+    <div id="timer" class="timer">00:00</div>
+    <div id="q-text" style="font-weight: bold; margin-bottom: 20px; font-size: 1.1em;"></div>
+    <div id="q-options" class="options-list"></div>
+    <button id="next-btn" class="btn btn-blue hidden" onclick="nextQuestion()">Следующий вопрос</button>
+</div>
+
+<div id="list-screen" class="card hidden">
+    <h1 id="list-title">Раздел</h1>
+    <div id="list-content" style="max-height: 60vh; overflow-y: auto;"></div>
+    <button class="btn btn-blue" onclick="showSection('main')" style="margin-top: 15px;">В главное меню</button>
+</div>
+
+<div id="result-screen" class="card hidden">
+    <h1>Результат</h1>
+    <div id="final-score" style="font-size: 3em; text-align:center; font-weight: 900; color: var(--blue);">0 / 0</div>
+    <p style="text-align: center; color: #94a3b8;">Тест завершен!</p>
+    <button class="btn btn-blue" onclick="showSection('main')" style="margin-top: 20px;">Вернуться в меню</button>
+</div>
+
+<script>
+    let db = [], questions = [], userAns = [], currentIdx = 0, timerInterval;
+    let tgUser = "Гость";
+
+    // Инициализация
+    window.addEventListener('DOMContentLoaded', () => {
+        fetch('micro_tests.json')
+            .then(r => r.json())
+            .then(data => {
+                db = data;
+                if(window.Telegram?.WebApp) {
+                    window.Telegram.WebApp.ready();
+                    const user = window.Telegram.WebApp.initDataUnsafe.user;
+                    if(user) {
+                        tgUser = user.first_name + (user.username ? ` (@${user.username})` : "");
+                        document.getElementById('user-info').innerText = "К работе готов: " + tgUser;
+                        // Отправка уведомления о входе
+                        setTimeout(() => {
+                            if(window.sendVisitNotification) window.sendVisitNotification(tgUser);
+                        }, 1500);
+                    }
+                }
+            }).catch(e => console.error("Ошибка загрузки JSON:", e));
+    });
+
+    function showSection(name) {
+        document.querySelectorAll('.card').forEach(c => c.classList.add('hidden'));
+        if(name === 'main') document.getElementById('start-screen').classList.remove('hidden');
+        if(name === 'study') {
+            document.getElementById('list-screen').classList.remove('hidden');
+            document.getElementById('list-title').innerText = "База знаний";
+            renderList(db);
+        }
+        if(name === 'history') {
+            document.getElementById('list-screen').classList.remove('hidden');
+            document.getElementById('list-title').innerText = "История тестов";
+            const hist = JSON.parse(localStorage.getItem('exam_history_v3') || '[]');
+            renderHistory(hist);
+        }
+    }
+
+    function startTest() {
+        const count = parseInt(document.getElementById('cfg-count').value) || 20;
+        questions = [...db].sort(() => 0.5 - Math.random()).slice(0, count);
+        userAns = new Array(questions.length).fill(null);
+        currentIdx = 0;
+        showSection('test');
+        document.getElementById('test-screen').classList.remove('hidden');
+        startTimer(parseInt(document.getElementById('cfg-time').value) || 1200);
+        showQuestion();
+    }
+
+    function startTimer(sec) {
+        clearInterval(timerInterval);
+        let left = sec;
+        timerInterval = setInterval(() => {
+            let m = Math.floor(left / 60), s = left % 60;
+            document.getElementById('timer').innerText = `${m}:${s < 10 ? '0'+s : s}`;
+            if(left <= 0) finish();
+            left--;
+        }, 1000);
+    }
+
+    function showQuestion() {
+        const q = questions[currentIdx];
+        document.getElementById('q-text').innerText = `${currentIdx + 1}. ${q.question}`;
+        const container = document.getElementById('q-options');
+        container.innerHTML = "";
+        document.getElementById('next-btn').classList.add('hidden');
+
+        q.options.forEach((opt, i) => {
+            const div = document.createElement('div');
+            div.className = "option-item";
+            div.innerText = opt;
+            div.onclick = () => selectOption(div, i);
+            container.appendChild(div);
+        });
+    }
+
+    function selectOption(el, idx) {
+        const q = questions[currentIdx];
+        userAns[currentIdx] = idx;
+        const items = document.querySelectorAll('.option-item');
+        items.forEach((item, i) => {
+            item.onclick = null;
+            if(i === q.answer) item.style.background = "var(--green)";
+            else if(i === idx) item.style.background = "var(--red)";
+        });
+        document.getElementById('next-btn').classList.remove('hidden');
+    }
+
+    function nextQuestion() {
+        if(currentIdx < questions.length - 1) {
+            currentIdx++;
+            showQuestion();
+        } else {
+            finish();
+        }
+    }
+
+    function finish() {
+        clearInterval(timerInterval);
+        let score = 0;
+        questions.forEach((q, i) => { if(userAns[i] === q.answer) score++; });
+        
+        const finalStr = `${score} / ${questions.length}`;
+        document.getElementById('final-score').innerText = finalStr;
+        
+        // Сохранение в историю
+        const hist = JSON.parse(localStorage.getItem('exam_history_v3') || '[]');
+        hist.push({ date: new Date().toLocaleString(), score: finalStr });
+        localStorage.setItem('exam_history_v3', JSON.stringify(hist));
+
+        // Отправка отчета в ТГ
+        if(window.sendSecureReport) window.sendSecureReport(tgUser, score, questions.length);
+
+        showSection('result');
+        document.getElementById('result-screen').classList.remove('hidden');
+    }
+
+    function renderList(data) {
+        document.getElementById('list-content').innerHTML = data.map(q => `
+            <div class="item-box">
+                <div style="font-weight:bold; margin-bottom:5px;">${q.question}</div>
+                <div style="color:var(--green); font-size:0.9em;">✓ ${q.options[q.answer]}</div>
+            </div>
+        `).join('');
+    }
+
+    function renderHistory(data) {
+        document.getElementById('list-content').innerHTML = data.slice().reverse().map(h => `
+            <div class="item-box" style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:0.8em;">📅 ${h.date}</span>
+                <b style="color:var(--blue)">${h.score}</b>
+            </div>
+        `).join('') || "<p style='text-align:center; color:#94a3b8;'>История пуста</p>";
+    }
+</script>
+
+</body>
+</html>
